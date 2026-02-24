@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+env/
+ragas-env/
+.ragas-env/    
+venv/
+.env
+*.sqlite
+*.db
+
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Data / outputs
+eval_scored.xlsx
+eval_cases.xlsx

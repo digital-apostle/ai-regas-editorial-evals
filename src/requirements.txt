@@ -1,0 +1,6 @@
+ragas
+datasets
+pandas
+openpyxl
+openai
+langchain-openai
