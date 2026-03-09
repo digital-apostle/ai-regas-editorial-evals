@@ -12,7 +12,7 @@ from ragas.llms import llm_factory
 from ragas.embeddings import OpenAIEmbeddings
 
 # Legacy metrics that work with evaluate() in your setup
-from ragas.metrics import SemanticSimilarity, RubricsScore
+from ragas.metrics import SemanticSimilarity, RubricsScore, Faithfulness
 
 print("Script started")
 
@@ -72,6 +72,24 @@ def cap_narrative(llm_narr_1to5: float, structural_integrity: float, lead_sim: f
 def score_1to5_to_0to1(s: float) -> float:
     return (float(s) - 1.0) / 4.0
 
+def chunk_text_into_contexts(text: str, max_chars: int = 8000) -> list[str]:
+    if text is None:
+        return []
+    parts = [p.strip() for p in re.split(r"\n\s*\n+", str(text)) if p.strip()]
+    contexts = []
+    buf = ""
+    for p in parts:
+        if not buf:
+            buf = p
+        elif len(buf) + 2 + len(p) <= max_chars:
+            buf += "\n\n" + p
+        else:
+            contexts.append(buf)
+            buf = p
+    if buf:
+        contexts.append(buf)
+    return contexts
+
 # ============================================================
 # Environment + Paths
 # ============================================================
@@ -123,7 +141,30 @@ print("Loaded Excel file")
 print("Rows total:", len(df), "| Rows to evaluate:", len(work))
 
 # ============================================================
-# 2) Build Dataset for Ragas (Source → AI)
+# 2a) Build Dataset for Faithfulness (Source context → AI)
+# ============================================================
+
+work["faithfulness_user_input"] = (
+    "Check whether the AI draft (response) is fully supported by the source article context. "
+    "Penalize any claims not directly supported or inferable from the context."
+)
+
+# Ragas Faithfulness expects retrieved_contexts as a LIST of strings
+work["retrieved_contexts"] = work[SOURCE_COL].apply(lambda x: chunk_text_into_contexts(x))
+
+ds_faith = Dataset.from_pandas(
+    work[[ID_COL, "faithfulness_user_input", "retrieved_contexts", RESPONSE_COL]].rename(
+        columns={
+            ID_COL: "id",
+            "faithfulness_user_input": "user_input",
+            "retrieved_contexts": "retrieved_contexts",
+            RESPONSE_COL: "response",
+        }
+    )
+)
+
+# ============================================================
+# 2b) Build Dataset for Ragas (AI --> Published Editor version)
 # ============================================================
 
 # Provide a consistent instruction context (helps rubric scoring)
@@ -147,6 +188,29 @@ ds = Dataset.from_pandas(
 )
 
 # ============================================================
+# 2b) Build Dataset for Faithfulness (Source context → AI)
+# ============================================================
+
+work["faithfulness_user_input"] = (
+    "Check whether the AI draft (response) is fully supported by the source article context. "
+    "Penalize any claims not directly supported or inferable from the context."
+)
+
+# Ragas Faithfulness expects retrieved_contexts as a LIST of strings
+work["retrieved_contexts"] = work[SOURCE_COL].apply(lambda x: [str(x)])
+
+ds_faith = Dataset.from_pandas(
+    work[[ID_COL, "faithfulness_user_input", "retrieved_contexts", RESPONSE_COL]].rename(
+        columns={
+            ID_COL: "id",
+            "faithfulness_user_input": "user_input",
+            "retrieved_contexts": "retrieved_contexts",
+            RESPONSE_COL: "response",
+        }
+    )
+)
+
+# ============================================================
 # 3) Models + Metrics
 # ============================================================
 from ragas.cache import DiskCacheBackend
@@ -164,6 +228,7 @@ embeddings = OpenAIEmbeddings(
 )
 
 semantic_metric = SemanticSimilarity(embeddings=embeddings)
+faithfulness_metric = Faithfulness(llm=llm)
 
 # Voice Alignment rubric (1..5)
 voice_rubric = {
@@ -225,6 +290,10 @@ scores = result.to_pandas()
 if len(scores) != len(work):
     raise ValueError(f"Score rows ({len(scores)}) != evaluated rows ({len(work)})")
 
+print("Running faithfulness evaluation (response grounded in source)...")
+result_faith = evaluate(ds_faith, metrics=[faithfulness_metric])
+scores_faith = result_faith.to_pandas()
+
 # ============================================================
 # 5) Attach scores back (index-aligned, no merge)
 # ============================================================
@@ -248,6 +317,8 @@ work_scored["surface_similarity"] = [
     for i in work_scored.index
 ]
 
+work_scored["faithfulness"] = scores_faith["faithfulness"].to_numpy()
+
 
 # ============================================================
 # 6) Write back to Excel (preserve non-evaluated rows)
@@ -256,6 +327,7 @@ work_scored["surface_similarity"] = [
 df_out = df.copy()
 
 cols_to_write = [
+    "faithfulness",
     "semantic_similarity",
     "surface_similarity",
     "voice_alignment_1to5",
@@ -275,6 +347,7 @@ df_out.to_excel(OUTPUT_XLSX, index=False)
 
 print(f"Done. Wrote scored file to: {OUTPUT_XLSX}")
 print(df_out[[ID_COL,
+    "faithfulness",
     "semantic_similarity",
     "surface_similarity",
     "voice_alignment_1to5",
