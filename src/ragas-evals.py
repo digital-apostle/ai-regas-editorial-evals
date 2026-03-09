@@ -104,8 +104,8 @@ if not api_key:
 print("API key loaded successfully")
 
 BASE_DIR = Path(__file__).resolve().parent  # /src
-INPUT_XLSX = BASE_DIR / "eval_cases.xlsx"
-OUTPUT_XLSX = BASE_DIR / "eval_scored.xlsx"
+INPUT_XLSX = BASE_DIR / "cases" / "eval_cases.xlsx"
+OUTPUT_XLSX = BASE_DIR / "output" / "eval_scored.xlsx"
 SHEET_NAME = "Sheet1"
 
 # ============================================================

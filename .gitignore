@@ -17,6 +17,5 @@ venv/
 Thumbs.db
 
 # Data / outputs
-eval_scored.xlsx
-eval_cases.xlsx
+output/eval_scored.xlsx
 old/
